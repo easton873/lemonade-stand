@@ -162,6 +162,14 @@ export function simulateDay(){
   const lemAvail = invTotal('lemon');
   const sugAvail = invTotal('sugar');
 
+  // Convert raw ingredient units into cup capacity using the recipe ratio
+  // (e.g. the default recipe needs only 0.5 lemons and 0.75 sugar per cup,
+  // so raw unit counts must never be compared directly against cup counts)
+  const lpc = G.recipe.lemons / CUPS_PER_PITCHER;
+  const spc = G.recipe.sugar  / CUPS_PER_PITCHER;
+  const lemCupCap = lpc>0 ? Math.floor(lemAvail/lpc) : Infinity;
+  const sugCupCap = spc>0 ? Math.floor(sugAvail/spc) : Infinity;
+
   // Potential customers — scaled by reputation and recipe quality
   const tier = getAdTiers();
   const rq   = recipeQuality();
@@ -177,7 +185,7 @@ export function simulateDay(){
   const fullWant = Math.round(pot * priceMult);
 
   // Phase 1: sell with ice until ice runs out
-  const soldWithIce = Math.min(fullWant, iceAvail, lemAvail, sugAvail);
+  const soldWithIce = Math.min(fullWant, iceAvail, lemCupCap, sugCupCap);
 
   // Phase 2: remaining customers may still buy without ice (with hot-day penalty)
   const remainingWant = fullWant - soldWithIce;
@@ -185,7 +193,7 @@ export function simulateDay(){
   if(wx.iceWant>=1.5) noIceMult=0.55;
   else if(wx.iceWant>=1.0) noIceMult=0.78;
   const wantNoIce = Math.round(remainingWant * noIceMult);
-  const soldNoIce = Math.min(wantNoIce, lemAvail - soldWithIce, sugAvail - soldWithIce);
+  const soldNoIce = Math.min(wantNoIce, lemCupCap - soldWithIce, sugCupCap - soldWithIce);
 
   // Customers who left specifically because they wanted ice but there was none
   const iceRanOut = soldWithIce < fullWant && soldWithIce === iceAvail;

@@ -1,12 +1,12 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
-  PRICES, BULK_BREAKS, REP_START, CUPS_PER_PITCHER,
+  PRICES, BULK_BREAKS, REP_START, CUPS_PER_PITCHER, WEATHERS,
   G, resetState,
   supplyPrice, maxQtyAffordable, bulkLabel,
   repLabel, repMult, brandBoost, brandElasReduct,
   invTotal, maxCups, buyItem, expireInv,
   getAdTiers, affordableAdIds, recipeQuality,
-  sumEmoji, sumTitle,
+  sumEmoji, sumTitle, simulateDay,
 } from './game.js';
 
 beforeEach(() => {
@@ -222,6 +222,46 @@ describe('maxCups', () => {
     G.inv.lemon = [{ qty: 4, exp: 8 }]; // 4 / 0.5 = 8 cups
     G.inv.sugar = [{ qty: 12, exp: 8 }]; // 12 / 0.5 = 24 cups
     expect(maxCups(false)).toBe(8);
+  });
+});
+
+// ── simulateDay ───────────────────────────────────────────────
+describe('simulateDay', () => {
+  beforeEach(() => {
+    // Pin rng(0.8,1.2) to exactly 1.0 so demand is deterministic
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    G.loc = 'city';
+    G.weather = WEATHERS.find(w => w.id === 'scorching');
+    G.price = 1.00;
+    G.rep = REP_START;
+    G.adTiers = ['sign'];
+  });
+
+  it('is not capped by raw ingredient unit counts when cup capacity (unit / recipe ratio) covers demand', () => {
+    // Default recipe is 2 lemons + 3 sugar per 4-cup pitcher: 0.5 lemons/cup, 0.75 sugar/cup.
+    // 100 raw lemon units only sound like "100 cups" if you (wrongly) treat 1 lemon = 1 cup,
+    // but they actually cover 200 cups. Demand here works out to ~116 cups wanted, which is
+    // well within true ingredient capacity even though it exceeds the raw lemon unit count.
+    buyItem('lemon', 100);
+    buyItem('sugar', 200);
+    buyItem('ice', 1000);
+
+    const r = simulateDay();
+
+    expect(r.want).toBeGreaterThan(100); // demand exceeds raw lemon unit count
+    expect(r.sold).toBe(r.want); // yet everyone is served — ingredients were sufficient
+    expect(r.reaction).not.toMatch(/ran out/i);
+  });
+
+  it('genuinely runs out when cup capacity is actually below demand', () => {
+    buyItem('lemon', 10); // 10 / 0.5 = 20 cups worth — a real shortage
+    buyItem('sugar', 200);
+    buyItem('ice', 1000);
+
+    const r = simulateDay();
+
+    expect(r.want).toBeGreaterThan(20);
+    expect(r.sold).toBe(20);
   });
 });
 
